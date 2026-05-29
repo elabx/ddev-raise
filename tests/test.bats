@@ -41,13 +41,17 @@ health_checks() {
 
 @test "install from release" {
   set -eu -o pipefail
-  # Set GITHUB_REPOSITORY (e.g. your-org/ddev-raise) to exercise the released add-on.
-  if [ -z "${GITHUB_REPOSITORY:-}" ]; then
-    skip "GITHUB_REPOSITORY not set; skipping release install test"
+  # Opt-in only. This exercises `ddev add-on get <owner/repo>`, which requires the
+  # add-on to be published as a GitHub release. It is NOT gated on GITHUB_REPOSITORY
+  # because GitHub Actions always sets that, which would make the test run (and fail)
+  # before any release exists. To enable once published, set in the workflow/env:
+  #   RAISE_RELEASE_REPO=elabx/ddev-raise
+  if [ -z "${RAISE_RELEASE_REPO:-}" ]; then
+    skip "RAISE_RELEASE_REPO not set; skipping release install test (no published release yet)"
   fi
   cd "${TESTDIR}"
-  echo "# ddev add-on get ${GITHUB_REPOSITORY} with project ${PROJNAME} in $(pwd)" >&3
-  ddev add-on get "${GITHUB_REPOSITORY}"
+  echo "# ddev add-on get ${RAISE_RELEASE_REPO} with project ${PROJNAME} in $(pwd)" >&3
+  ddev add-on get "${RAISE_RELEASE_REPO}"
   ddev restart -y >/dev/null
   health_checks
 }

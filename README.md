@@ -46,30 +46,52 @@ to the `rai` binary inside the web container. It runs from the project root, so
 | File | Role |
 |------|------|
 | `web-build/Dockerfile.raise` | Installs `uv`, then `uv tool install raise-cli` into image-internal paths (`/opt/raise`, `/usr/local/bin/rai`). Runs at image-build time. |
+| `web-build/.env.raise` | User-editable config: which `raise-cli` version/channel to install. Read at build time. |
 | `commands/web/rai` | Adds the `ddev rai` command, forwarding args to `rai` in the container. |
-| `install.yaml` | Add-on manifest: copies the two files above into the project's `.ddev/` and prints next steps. |
+| `install.yaml` | Add-on manifest: copies the files above into the project's `.ddev/` and prints next steps. |
 
 ## Configuration (channel / version)
 
-The default is **RaiSE 3.1 (alpha channel)** — `raise-cli==3.1.*` resolved from the
-RaiSE GitLab PyPI registry, because `3.1.x` is alpha-only (PyPI stable is still
-`3.0.x`). DDEV doesn't pass arbitrary `--build-arg`s to web-build Dockerfiles, so to
-change the channel or pin a version, edit the `ARG` defaults at the top of
-`.ddev/web-build/Dockerfile.raise` and run `ddev restart`:
+Which `raise-cli` build is baked in is controlled by a single config file,
+**`.ddev/web-build/.env.raise`** — no Dockerfile editing required.
 
-```dockerfile
+The default is **RaiSE 3.1 (alpha channel)** — `raise-cli==3.1.*` from the RaiSE
+GitLab PyPI registry, because `3.1.x` is alpha-only (PyPI stable is still `3.0.x`).
+
+Change it with the native `ddev dotenv set` command (recommended), then rebuild:
+
+```bash
+# Pin an exact version:
+ddev dotenv set .ddev/web-build/.env.raise --raise-spec="raise-cli==3.1.0a2"
+ddev restart
+
 # Back to latest stable (PyPI):
-ARG RAISE_SPEC=raise-cli
-ARG RAISE_PRERELEASE=disallow
-ARG RAISE_EXTRA_INDEX=
-
-# Pin an exact version (works on either channel):
-ARG RAISE_SPEC=raise-cli==X.Y.Z
+ddev dotenv set .ddev/web-build/.env.raise \
+  --raise-spec="raise-cli" --raise-prerelease="disallow" --raise-extra-index=""
+ddev restart
 ```
 
-> Note: `.ddev/web-build/Dockerfile.raise` carries the `#ddev-generated` marker, so
-> re-running `ddev add-on get` will overwrite your edits. To keep customisations,
-> remove that marker line or manage the channel in your own fork of this add-on.
+Or just edit `.ddev/web-build/.env.raise` by hand and `ddev restart`. Keys:
+
+| Key | Meaning |
+|-----|---------|
+| `RAISE_SPEC` | `uv` package spec: `raise-cli`, `raise-cli==3.1.*`, `raise-cli==3.1.0a2`, … |
+| `RAISE_PRERELEASE` | `allow` (include alphas — needed for 3.1) or `disallow` (stable only) |
+| `RAISE_EXTRA_INDEX` | Extra index URL (the RaiSE GitLab registry for alphas; empty = PyPI only) |
+| `RAISE_PYTHON` | Python version `uv` builds the tool env with (default `3.13`) |
+
+### How the config reaches the build
+
+DDEV doesn't pass arbitrary `--build-arg`s to `web-build` Dockerfiles, and
+`yaml_read_files` only runs at `ddev add-on get` time — not at the `ddev restart`
+when the image actually builds. The `.ddev/web-build/` directory *is* the Docker
+build context, though, so `Dockerfile.raise` `COPY`s `.env.raise` and sources it at
+build time. When `.env.raise` changes, the `COPY` layer cache busts and `rai` is
+reinstalled to match; otherwise the build is cached.
+
+> `.env.raise` carries **no** `#ddev-generated` marker, so your edits survive
+> re-running `ddev add-on get`. `Dockerfile.raise` *is* marked, so it stays in
+> sync with the add-on on upgrade.
 
 ## Upgrading rai
 

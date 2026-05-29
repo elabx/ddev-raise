@@ -8,28 +8,14 @@
 # Mirrors the upstream installer (https://docs.raiseframework.ai/install.sh), which
 # uses uv + `raise-cli`, adapted from a per-project .venv to an image-global tool.
 #
+# CONFIG: which build to install is read from `.env.raise` (same directory), which
+# is part of this build context and is COPY'd in below. Change the version/channel
+# there — by hand or with `ddev dotenv set .ddev/web-build/.env.raise --raise-spec=...`
+# — then run `ddev restart`. DDEV can't pass custom build-args, but a file in the
+# build context can be read at build time, which is the mechanism used here.
+#
 # This file has no FROM line on purpose: DDEV appends it to the web image build.
 # The build runs as root, which is what we want (system-wide install).
-#
-# --- Configurable install spec ------------------------------------------------
-# Stable (default): latest `raise-cli` from PyPI.
-# Alpha channel:    set RAISE_PRERELEASE=allow and point RAISE_EXTRA_INDEX at the
-#                   RaiSE GitLab PyPI registry:
-#                     RAISE_PRERELEASE=allow
-#                     RAISE_EXTRA_INDEX=https://gitlab.com/api/v4/projects/82108942/packages/pypi/simple
-# Pin a version:    RAISE_SPEC=raise-cli==X.Y.Z
-#
-# DDEV does not pass custom --build-arg values, so change the channel/version by
-# editing these ARG defaults, then run `ddev restart`.
-#
-# CURRENT DEFAULT: RaiSE 3.1 series from the alpha channel. 3.1.x is alpha-only;
-# PyPI stable is still 3.0.x. To switch back to latest stable, set:
-#     RAISE_SPEC=raise-cli   RAISE_PRERELEASE=disallow   RAISE_EXTRA_INDEX=
-ARG RAISE_SPEC=raise-cli==3.1.*
-ARG RAISE_PYTHON=3.13
-ARG RAISE_PRERELEASE=allow
-ARG RAISE_EXTRA_INDEX=https://gitlab.com/api/v4/projects/82108942/packages/pypi/simple
-# -----------------------------------------------------------------------------
 
 ENV UV_INSTALL_DIR=/usr/local/bin \
     INSTALLER_NO_MODIFY_PATH=1 \
@@ -42,12 +28,23 @@ ENV UV_INSTALL_DIR=/usr/local/bin \
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
     && uv --version
 
-# 2. Install raise-cli as an image-global uv tool. The `rai` entrypoint is linked
-#    into /usr/local/bin (UV_TOOL_BIN_DIR), which is on PATH for the web user.
+# 2. Bring the config file into the build. When .env.raise changes, this layer's
+#    cache busts and rai is reinstalled to match; otherwise the build is cached.
+COPY .env.raise /tmp/raise.env
+
+# 3. Install raise-cli as an image-global uv tool, driven by .env.raise. The `rai`
+#    entrypoint is linked into /usr/local/bin (UV_TOOL_BIN_DIR), on PATH for the
+#    web user. Defaults below apply if a key is missing from the config.
 RUN set -eux; \
+    RAISE_SPEC="raise-cli"; \
+    RAISE_PRERELEASE="disallow"; \
+    RAISE_EXTRA_INDEX=""; \
+    RAISE_PYTHON="3.13"; \
+    [ -f /tmp/raise.env ] && . /tmp/raise.env; \
     pre=""; [ "${RAISE_PRERELEASE}" = "allow" ] && pre="--prerelease=allow"; \
     extra=""; [ -n "${RAISE_EXTRA_INDEX}" ] && extra="--extra-index-url ${RAISE_EXTRA_INDEX}"; \
-    uv tool install --python "${RAISE_PYTHON}" ${pre} ${extra} "${RAISE_SPEC}"
+    uv tool install --python "${RAISE_PYTHON}" ${pre} ${extra} "${RAISE_SPEC}"; \
+    rm -f /tmp/raise.env
 
-# 3. Fail the image build early if rai is not on PATH after install.
+# 4. Fail the image build early if rai is not on PATH after install.
 RUN rai --version
