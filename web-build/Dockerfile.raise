@@ -1,0 +1,49 @@
+#ddev-generated
+# RaiSE (rai) CLI — baked into the DDEV web image.
+#
+# Installed via `uv` into image-internal paths (/opt/raise + /usr/local/bin) so it:
+#   * survives `ddev restart` (it lives in an image layer, not the host mount), and
+#   * is never shadowed by the project mount at /var/www/html.
+#
+# Mirrors the upstream installer (https://docs.raiseframework.ai/install.sh), which
+# uses uv + `raise-cli`, adapted from a per-project .venv to an image-global tool.
+#
+# This file has no FROM line on purpose: DDEV appends it to the web image build.
+# The build runs as root, which is what we want (system-wide install).
+#
+# --- Configurable install spec ------------------------------------------------
+# Stable (default): latest `raise-cli` from PyPI.
+# Alpha channel:    set RAISE_PRERELEASE=allow and point RAISE_EXTRA_INDEX at the
+#                   RaiSE GitLab PyPI registry:
+#                     RAISE_PRERELEASE=allow
+#                     RAISE_EXTRA_INDEX=https://gitlab.com/api/v4/projects/82108942/packages/pypi/simple
+# Pin a version:    RAISE_SPEC=raise-cli==X.Y.Z
+#
+# DDEV does not pass custom --build-arg values, so change the channel/version by
+# editing these ARG defaults, then run `ddev restart`.
+ARG RAISE_SPEC=raise-cli
+ARG RAISE_PYTHON=3.13
+ARG RAISE_PRERELEASE=disallow
+ARG RAISE_EXTRA_INDEX=
+# -----------------------------------------------------------------------------
+
+ENV UV_INSTALL_DIR=/usr/local/bin \
+    INSTALLER_NO_MODIFY_PATH=1 \
+    UV_PYTHON_PREFERENCE=system \
+    UV_TOOL_DIR=/opt/raise/uv-tools \
+    UV_TOOL_BIN_DIR=/usr/local/bin \
+    UV_PYTHON_INSTALL_DIR=/opt/raise/python
+
+# 1. Install uv (provides uv + uvx) into /usr/local/bin.
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
+    && uv --version
+
+# 2. Install raise-cli as an image-global uv tool. The `rai` entrypoint is linked
+#    into /usr/local/bin (UV_TOOL_BIN_DIR), which is on PATH for the web user.
+RUN set -eux; \
+    pre=""; [ "${RAISE_PRERELEASE}" = "allow" ] && pre="--prerelease=allow"; \
+    extra=""; [ -n "${RAISE_EXTRA_INDEX}" ] && extra="--extra-index-url ${RAISE_EXTRA_INDEX}"; \
+    uv tool install --python "${RAISE_PYTHON}" ${pre} ${extra} "${RAISE_SPEC}"
+
+# 3. Fail the image build early if rai is not on PATH after install.
+RUN rai --version

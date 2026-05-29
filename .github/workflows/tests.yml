@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '01 06 * * 01'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: addon test
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install DDEV
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ddev/ddev/main/scripts/install_ddev.sh | bash
+          ddev config global --instrumentation-opt-in=false --omit-containers=ddev-ssh-agent
+          mkcert -install
+
+      - name: Install bats
+        uses: bats-core/bats-action@main
+
+      - name: Run tests
+        run: bats tests

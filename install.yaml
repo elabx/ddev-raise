@@ -1,0 +1,46 @@
+name: raise
+
+# RaiSE (rai) CLI baked into the DDEV web container.
+# Mirrors the upstream installer at https://docs.raiseframework.ai/install.sh
+# (uv + raise-cli), adapted from a per-project host .venv to an image-global
+# install so it survives `ddev restart` and works as `ddev rai ...`.
+#
+# Repo: https://github.com/<your-org>/ddev-raise   <-- replace before publishing
+
+# Modern install.yaml format with web-build + custom commands.
+ddev_version_constraint: '>= v1.23.5'
+
+# No other add-ons required.
+dependencies: []
+
+# Files copied into the project's .ddev/ (paths are relative to .ddev/).
+project_files:
+  - web-build/Dockerfile.raise
+  - commands/web/rai
+
+global_files: []
+
+pre_install_actions: []
+
+post_install_actions:
+  - |
+    #ddev-description: Make the ddev rai command executable
+    chmod +x .ddev/commands/web/rai 2>/dev/null || true
+  - |
+    #ddev-description: Next steps
+    echo ""
+    echo "RaiSE (rai) add-on installed."
+    echo ""
+    echo "  1. Build it into the web image:   ddev restart"
+    echo "  2. Verify it works:               ddev rai --version"
+    echo "  3. Initialise a project:          ddev rai init --agent claude"
+    echo ""
+    echo "Default channel: latest stable 'raise-cli' from PyPI."
+    echo "For the alpha channel or a pinned version, edit the ARGs at the top of"
+    echo ".ddev/web-build/Dockerfile.raise, then run 'ddev restart'."
+    echo ""
+
+removal_actions:
+  - |
+    #ddev-description: Note about rebuilding the web image
+    echo "rai add-on files removed. Run 'ddev restart' to rebuild the web image without rai."
