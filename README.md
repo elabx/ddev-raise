@@ -16,7 +16,7 @@ It mirrors the upstream installer at <https://docs.raiseframework.ai/install.sh>
 ## Install
 
 ```bash
-ddev add-on get <your-org>/ddev-raise   # once published to GitHub
+ddev add-on get elabx/ddev-raise   # once published to GitHub
 # then build it into the web image:
 ddev restart
 ```
@@ -51,17 +51,19 @@ to the `rai` binary inside the web container. It runs from the project root, so
 
 ## Configuration (channel / version)
 
-The default is the **latest stable `raise-cli` from PyPI**. DDEV doesn't pass
-arbitrary `--build-arg`s to web-build Dockerfiles, so to change the channel or pin
-a version, edit the `ARG` defaults at the top of
+The default is **RaiSE 3.1 (alpha channel)** — `raise-cli==3.1.*` resolved from the
+RaiSE GitLab PyPI registry, because `3.1.x` is alpha-only (PyPI stable is still
+`3.0.x`). DDEV doesn't pass arbitrary `--build-arg`s to web-build Dockerfiles, so to
+change the channel or pin a version, edit the `ARG` defaults at the top of
 `.ddev/web-build/Dockerfile.raise` and run `ddev restart`:
 
 ```dockerfile
-# Alpha channel (RaiSE GitLab PyPI registry):
-ARG RAISE_PRERELEASE=allow
-ARG RAISE_EXTRA_INDEX=https://gitlab.com/api/v4/projects/82108942/packages/pypi/simple
+# Back to latest stable (PyPI):
+ARG RAISE_SPEC=raise-cli
+ARG RAISE_PRERELEASE=disallow
+ARG RAISE_EXTRA_INDEX=
 
-# Pin an exact version:
+# Pin an exact version (works on either channel):
 ARG RAISE_SPEC=raise-cli==X.Y.Z
 ```
 

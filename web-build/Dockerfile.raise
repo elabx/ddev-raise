@@ -21,10 +21,14 @@
 #
 # DDEV does not pass custom --build-arg values, so change the channel/version by
 # editing these ARG defaults, then run `ddev restart`.
-ARG RAISE_SPEC=raise-cli
+#
+# CURRENT DEFAULT: RaiSE 3.1 series from the alpha channel. 3.1.x is alpha-only;
+# PyPI stable is still 3.0.x. To switch back to latest stable, set:
+#     RAISE_SPEC=raise-cli   RAISE_PRERELEASE=disallow   RAISE_EXTRA_INDEX=
+ARG RAISE_SPEC=raise-cli==3.1.*
 ARG RAISE_PYTHON=3.13
-ARG RAISE_PRERELEASE=disallow
-ARG RAISE_EXTRA_INDEX=
+ARG RAISE_PRERELEASE=allow
+ARG RAISE_EXTRA_INDEX=https://gitlab.com/api/v4/projects/82108942/packages/pypi/simple
 # -----------------------------------------------------------------------------
 
 ENV UV_INSTALL_DIR=/usr/local/bin \

@@ -5,7 +5,7 @@ name: raise
 # (uv + raise-cli), adapted from a per-project host .venv to an image-global
 # install so it survives `ddev restart` and works as `ddev rai ...`.
 #
-# Repo: https://github.com/<your-org>/ddev-raise   <-- replace before publishing
+# Repo: https://github.com/elabx/ddev-raise
 
 # Modern install.yaml format with web-build + custom commands.
 ddev_version_constraint: '>= v1.23.5'
@@ -35,8 +35,8 @@ post_install_actions:
     echo "  2. Verify it works:               ddev rai --version"
     echo "  3. Initialise a project:          ddev rai init --agent claude"
     echo ""
-    echo "Default channel: latest stable 'raise-cli' from PyPI."
-    echo "For the alpha channel or a pinned version, edit the ARGs at the top of"
+    echo "Default: RaiSE 3.1 series from the alpha channel (PyPI stable is 3.0.x)."
+    echo "To change channel/version, edit the ARGs at the top of"
     echo ".ddev/web-build/Dockerfile.raise, then run 'ddev restart'."
     echo ""
 
