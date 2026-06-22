@@ -1,142 +1,134 @@
 # ddev-raise
 
-A [DDEV](https://ddev.com) add-on that bakes the **[RaiSE](https://raiseframework.ai) CLI (`rai`)** into your project's web container, so you can run it as `ddev rai …`.
+A [DDEV](https://ddev.com) add-on that installs the **[RaiSE](https://raiseframework.ai) CLI (`rai`)**
+into a **per-project host virtualenv** (`.venv/`), so you can run it as plain `rai`
+(and as `ddev rai …`) — **no direnv required**.
 
-It mirrors the upstream installer at <https://docs.raiseframework.ai/install.sh> (which uses [`uv`](https://docs.astral.sh/uv/) + the `raise-cli` package), but installs into the **image** instead of a host `.venv`. That means:
+It runs the upstream installer at <https://docs.raiseframework.ai/install.sh> (which uses
+[`uv`](https://docs.astral.sh/uv/) + the `raise-cli` package) at `ddev add-on get` time,
+defaulting to the **alpha channel** (`--alpha`). The installer:
 
-- `rai` survives `ddev restart` / `ddev rebuild` — it's a layer in the web image, not a file in the synced project folder.
-- The install is never shadowed by the host mount at `/var/www/html`, and it doesn't pollute your host `PATH` or other projects.
-- RaiSE state still lives in your project (`.raise/`, `.claude/`, …), because `ddev rai` runs in the project root.
+- creates `.venv/` at the project root and installs `raise-cli` into it (`.venv/bin/rai`);
+- injects `.venv/bin` into your **agent settings** (`.claude/settings.json`, `.cursor/settings.json`
+  `env.PATH`), so **Claude Code / Cursor run plain `rai` with zero setup** — this is what replaces
+  direnv (see [How `rai` is on PATH](#how-rai-is-on-path-without-direnv));
+- keeps each project on its own RaiSE version — no global install, no `pipx`.
 
 ## Requirements
 
 - DDEV `>= v1.23.5`
 - Docker (as used by DDEV)
+- Network access at install time (the installer fetches `uv` + `raise-cli`)
 
 ## Install
 
 ```bash
 ddev add-on get elabx/ddev-raise   # once published to GitHub
-# then build it into the web image:
-ddev restart
 ```
 
 Or from a local clone (useful for development):
 
 ```bash
 ddev add-on get /path/to/ddev-raise
-ddev restart
 ```
+
+No `ddev restart` needed — the install happens on the host during `add-on get`, not in an image
+build. (`rai` is installed on the host, not in the web container.)
 
 ## Usage
 
 ```bash
-ddev rai --version
-ddev rai init --agent claude        # initialise RaiSE in the project
-ddev rai session start --project . --context
-ddev rai --help
+rai --version                      # plain rai — works in Claude Code / Cursor
+rai init --agent claude            # initialise RaiSE in the project
+rai session start --project . --context
+
+ddev rai --version                 # identical, from any shell (no PATH setup needed)
 ```
 
-`ddev rai` is a thin wrapper (`.ddev/commands/web/rai`) that forwards all arguments
-to the `rai` binary inside the web container. It runs from the project root, so
-`rai` operates on your mounted project files.
+`ddev rai` is a DDEV **host** command (`.ddev/commands/host/rai`) that execs
+`$DDEV_APPROOT/.venv/bin/rai`. It's a zero-setup fallback for shells where the venv isn't on
+PATH; it always targets *this* project's venv.
 
-## How it works
+## How `rai` is on PATH (without direnv)
 
-| File | Role |
-|------|------|
-| `web-build/Dockerfile.raise` | Installs `uv`, then `uv tool install raise-cli` into image-internal paths (`/opt/raise`, `/usr/local/bin/rai`). Runs at image-build time. |
-| `web-build/.env.raise` | User-editable config: which `raise-cli` version/channel to install. Read at build time. |
-| `commands/web/rai` | Adds the `ddev rai` command, forwarding args to `rai` in the container. |
-| `install.yaml` | Add-on manifest: copies the files above into the project's `.ddev/` and prints next steps. |
+The goal is to type `rai`, not `ddev rai` — but without depending on `direnv` being installed on
+the machine. We don't need it, because the venv is surfaced two ways, both committed/local to the
+project and needing **nothing installed system-wide**:
+
+1. **Agent settings `env.PATH`** — the installer writes `.venv/bin` into
+   `.claude/settings.json` (and `.cursor/settings.json`) under `env.PATH`. Claude Code and Cursor
+   apply that to the shells they spawn, so plain `rai` Just Works inside the agent. This is the
+   primary path and the one that matters for AI-driven workflows.
+2. **`ddev rai`** — the host command above, for a raw terminal, with no PATH changes at all.
+
+For your *own* interactive terminal, if you want bare `rai` there too, activate the venv
+(`source .venv/bin/activate`) — or just use `ddev rai`. `direnv` would only automate that one case,
+at the cost of a system dependency + shell hook + per-directory `direnv allow`, so this add-on
+deliberately doesn't use it.
 
 ## Configuration (channel / version)
 
-Which `raise-cli` build is baked in is controlled by a single config file,
-**`.ddev/web-build/.env.raise`** — no Dockerfile editing required.
+Which `raise-cli` build is installed is controlled by the args passed to the installer, in
+**`.ddev/raise-install.env`**:
 
-The default is **RaiSE 3.1 (alpha channel)** — `raise-cli==3.1.*` from the RaiSE
-GitLab PyPI registry, because `3.1.x` is alpha-only (PyPI stable is still `3.0.x`).
-
-Change it with the native `ddev dotenv set` command (recommended), then rebuild:
-
-```bash
-# Pin an exact version:
-ddev dotenv set .ddev/web-build/.env.raise --raise-spec="raise-cli==3.1.0a2"
-ddev restart
-
-# Back to latest stable (PyPI):
-ddev dotenv set .ddev/web-build/.env.raise \
-  --raise-spec="raise-cli" --raise-prerelease="disallow" --raise-extra-index=""
-ddev restart
+```sh
+# .ddev/raise-install.env
+RAISE_INSTALL_ARGS="--alpha"        # default — 3.1 line is alpha-only
 ```
 
-Or just edit `.ddev/web-build/.env.raise` by hand and `ddev restart`. Keys:
+`RAISE_INSTALL_ARGS` is forwarded verbatim to `install.sh`. Useful values:
 
-| Key | Meaning |
-|-----|---------|
-| `RAISE_SPEC` | `uv` package spec: `raise-cli`, `raise-cli==3.1.*`, `raise-cli==3.1.0a2`, … |
-| `RAISE_PRERELEASE` | `allow` (include alphas — needed for 3.1) or `disallow` (stable only) |
-| `RAISE_EXTRA_INDEX` | Extra index URL (the RaiSE GitLab registry for alphas; empty = PyPI only) |
-| `RAISE_PYTHON` | Python version `uv` builds the tool env with (default `3.13`) |
+| Value | Meaning |
+|-------|---------|
+| `--alpha` | Latest alpha from the RaiSE GitLab registry (default; required for the 3.1 line) |
+| `--pre` | Latest pre-release from PyPI |
+| `--version 3.1.0a2` | Pin an exact version |
+| *(empty)* | Latest stable from PyPI |
 
-### How the config reaches the build
+After editing, re-apply with `ddev add-on get elabx/ddev-raise` (or run the installer directly).
 
-DDEV doesn't pass arbitrary `--build-arg`s to `web-build` Dockerfiles, and
-`yaml_read_files` only runs at `ddev add-on get` time — not at the `ddev restart`
-when the image actually builds. The `.ddev/web-build/` directory *is* the Docker
-build context, though, so `Dockerfile.raise` `COPY`s `.env.raise` and sources it at
-build time. When `.env.raise` changes, the `COPY` layer cache busts and `rai` is
-reinstalled to match; otherwise the build is cached.
-
-> `.env.raise` carries **no** `#ddev-generated` marker, so your edits survive
-> re-running `ddev add-on get`. `Dockerfile.raise` *is* marked, so it stays in
-> sync with the add-on on upgrade.
+> `raise-install.env` carries **no** `#ddev-generated` marker, so your edits survive re-running
+> `ddev add-on get`. The `ddev rai` host command *is* marked, so it stays in sync with the add-on
+> on upgrade.
 
 ## Upgrading rai
 
-`rai` is baked into the image, so to pick up a newer `raise-cli`:
+Re-run the installer to pull a newer `raise-cli` from the configured channel:
 
 ```bash
-ddev restart        # re-resolves "latest" from the configured channel
-# or force a clean rebuild:
-ddev debug rebuild
+ddev add-on get elabx/ddev-raise          # re-runs install.sh with RAISE_INSTALL_ARGS
+# or run it directly:
+curl -LsSf https://docs.raiseframework.ai/install.sh | bash -s -- --alpha
 ```
 
-(`ddev rai upgrade` syncs RaiSE *skills/framework files* in the project — it does
-not change the installed `raise-cli` package version.)
+(`rai upgrade` syncs RaiSE *skills/framework files* in the project — it does not change the
+installed `raise-cli` package version.)
 
 ## Removing
 
 ```bash
-ddev add-on remove raise
-ddev restart        # rebuilds the web image without rai
+ddev add-on remove raise   # removes the ddev rai command + config
+rm -rf .venv               # remove the installed rai (and drop .venv/bin from
+                           # .claude/settings.json env.PATH if you added nothing else there)
 ```
 
-## Why image-baked instead of a project `.venv`?
+## Why a host `.venv` (not baked into the web image)?
 
-The upstream `install.sh` creates a `.venv` in the project directory and edits the
-host's `.claude`/`.cursor` settings to put `.venv/bin` on PATH. That's ideal when
-`rai` runs on the **host**. Inside DDEV, a host-built `.venv` (macOS/arm64) won't
-run in the Linux container, and syncing a venv's thousands of files through the
-mount is slow. Baking `raise-cli` into the web image with the same `uv` tooling
-gives a clean, rebuild-safe `ddev rai`.
-
-If you'd rather run `rai` on the host, use the upstream installer directly instead
-of this add-on:
-
-```bash
-curl -fsSL https://docs.raiseframework.ai/install.sh | bash
-```
+`rai` is an authoring/agent tool you drive from where your agent runs — typically the **host**,
+alongside your `.claude`/`.cursor` configs. A host `.venv` is exactly what the upstream installer
+targets, it lets the agent see `rai` via settings `env.PATH`, and it avoids the macOS/arm64 ↔ Linux
+mismatch and slow venv-over-mount sync you'd hit baking it into the container. This add-on just
+wraps that host install behind `ddev add-on get` and adds a `ddev rai` convenience command.
 
 ## Development / tests
 
 ```bash
-bats tests          # requires ddev + bats-core + docker
+bats tests          # requires ddev + bats-core + docker + network
 ```
 
-The test suite spins up a throwaway DDEV project, installs the add-on from the
-working tree, restarts, and asserts that `ddev rai --version` works.
+The test suite spins up a throwaway DDEV project, installs the add-on from the working tree (which
+runs the host installer), and asserts that `.venv/bin/rai`, plain invocation, and `ddev rai` all
+work.
 
 ## License
 

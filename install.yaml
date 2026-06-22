@@ -1,25 +1,26 @@
 name: raise
 
-# RaiSE (rai) CLI baked into the DDEV web container.
-# Mirrors the upstream installer at https://docs.raiseframework.ai/install.sh
-# (uv + raise-cli), adapted from a per-project host .venv to an image-global
-# install so it survives `ddev restart` and works as `ddev rai ...`.
+# RaiSE (rai) CLI installed into a per-project HOST .venv via the upstream
+# installer (https://docs.raiseframework.ai/install.sh — uv + raise-cli).
+#
+# Unlike a typical web-build add-on, this does NOT bake rai into the container.
+# At `ddev add-on get` time it runs the host installer against the project root,
+# creating .venv/ and wiring .venv/bin into agent settings so plain `rai` works.
+# `ddev rai ...` is provided as a host command fallback that targets that venv.
 #
 # Repo: https://github.com/elabx/ddev-raise
 
-# Modern install.yaml format with web-build + custom commands.
 ddev_version_constraint: '>= v1.23.5'
 
 # No other add-ons required.
 dependencies: []
 
 # Files copied into the project's .ddev/ (paths are relative to .ddev/).
-# .env.raise is the user-editable config; it carries no #ddev-generated marker, so
-# DDEV preserves local edits when the add-on is re-installed/upgraded.
+# raise-install.env is the user-editable config; it carries no #ddev-generated
+# marker, so DDEV preserves local edits when the add-on is re-installed/upgraded.
 project_files:
-  - web-build/Dockerfile.raise
-  - web-build/.env.raise
-  - commands/web/rai
+  - commands/host/rai
+  - raise-install.env
 
 global_files: []
 
@@ -27,27 +28,39 @@ pre_install_actions: []
 
 post_install_actions:
   - |
-    #ddev-description: Make the ddev rai command executable
-    chmod +x .ddev/commands/web/rai 2>/dev/null || true
+    #ddev-description: Make the ddev rai host command executable
+    chmod +x .ddev/commands/host/rai 2>/dev/null || true
+  - |
+    #ddev-description: Install RaiSE (rai) into the project's host .venv
+    set -eu
+    PROJECT_DIR="${DDEV_APPROOT:-$PWD}"
+    ARGS="--alpha"
+    if [ -f "${PROJECT_DIR}/.ddev/raise-install.env" ]; then
+      . "${PROJECT_DIR}/.ddev/raise-install.env"
+      ARGS="${RAISE_INSTALL_ARGS:-$ARGS}"
+    fi
+    echo "Installing RaiSE on the host: install.sh ${ARGS}  (project: ${PROJECT_DIR})"
+    curl -LsSf https://docs.raiseframework.ai/install.sh | bash -s -- --project-dir "${PROJECT_DIR}" ${ARGS}
   - |
     #ddev-description: Next steps
     echo ""
-    echo "RaiSE (rai) add-on installed."
+    echo "RaiSE (rai) installed into the host .venv at ./.venv"
     echo ""
-    echo "  1. Build it into the web image:   ddev restart"
-    echo "  2. Verify it works:               ddev rai --version"
-    echo "  3. Initialise a project:          ddev rai init --agent claude"
+    echo "  Run it:        rai --version        (Claude Code / Cursor: works as-is)"
+    echo "                 ddev rai --version   (any shell, no PATH setup needed)"
+    echo "  Init a project: rai init --agent claude   (or: ddev rai init --agent claude)"
     echo ""
-    echo "Default: RaiSE 3.1 series from the alpha channel (PyPI stable is 3.0.x)."
-    echo "To change version/channel, edit .ddev/web-build/.env.raise (or use"
-    echo "  ddev dotenv set .ddev/web-build/.env.raise --raise-spec=\"raise-cli==X.Y.Z\")"
-    echo "then run 'ddev restart'."
+    echo "Default channel: RaiSE alpha (--alpha; the 3.1 line is alpha-only)."
+    echo "To change it, edit .ddev/raise-install.env (RAISE_INSTALL_ARGS) and re-run"
+    echo "  ddev add-on get elabx/ddev-raise"
     echo ""
 
 removal_actions:
   - |
-    #ddev-description: Remove the .env.raise config (no marker, so removed explicitly)
-    rm -f .ddev/web-build/.env.raise
+    #ddev-description: Remove the raise-install.env config (no marker, so removed explicitly)
+    rm -f .ddev/raise-install.env
   - |
-    #ddev-description: Note about rebuilding the web image
-    echo "rai add-on files removed. Run 'ddev restart' to rebuild the web image without rai."
+    #ddev-description: Note about the host .venv and agent settings
+    echo "rai host command removed. The .venv/ and any .venv/bin PATH entries the"
+    echo "installer added to .claude/.cursor settings are left in place — remove with:"
+    echo "  rm -rf .venv   (and drop .venv/bin from .claude/settings.json if desired)"

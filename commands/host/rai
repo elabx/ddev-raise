@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#ddev-generated
+
+## Description: Run the RaiSE CLI (rai) from the project's host .venv
+## Usage: rai [args...]
+## Example: "ddev rai --version"
+## HostBinaryExists: .venv/bin/rai
+
+# This add-on installs `rai` into a HOST virtualenv at $DDEV_APPROOT/.venv (NOT in
+# the web container). After install, plain `rai` works in any shell that has the
+# venv on PATH — Claude Code / Cursor get it automatically because the installer
+# writes .venv/bin into their settings' env.PATH.
+#
+# `ddev rai ...` is a zero-setup fallback that always targets THIS project's venv,
+# even from a shell where rai isn't on PATH. All args are forwarded verbatim;
+# RaiSE state stays in the project (.raise/, .claude/, ...).
+exec "${DDEV_APPROOT}/.venv/bin/rai" "$@"

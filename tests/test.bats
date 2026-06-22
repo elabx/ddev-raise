@@ -2,7 +2,7 @@
 
 # Tests for the ddev-raise add-on.
 # Run with:  bats tests
-# Requires:  ddev, bats-core, docker.
+# Requires:  ddev, bats-core, docker, network (the installer fetches uv + raise-cli).
 
 setup() {
   set -eu -o pipefail
@@ -23,10 +23,10 @@ teardown() {
 }
 
 health_checks() {
-  # rai must be on PATH inside the web container...
-  ddev exec "command -v rai"
-  ddev exec "rai --version"
-  # ...and reachable through the custom `ddev rai` command.
+  # The add-on installs rai into a HOST .venv at the project root (no image build).
+  [ -x "${TESTDIR}/.venv/bin/rai" ]
+  "${TESTDIR}/.venv/bin/rai" --version
+  # ...and it's reachable through the `ddev rai` host command (no PATH setup needed).
   ddev rai --version
 }
 
@@ -34,8 +34,8 @@ health_checks() {
   set -eu -o pipefail
   cd "${TESTDIR}"
   echo "# ddev add-on get ${DIR} with project ${PROJNAME} in $(pwd)" >&3
+  # `add-on get` runs the host installer in post_install_actions; no restart needed.
   ddev add-on get "${DIR}"
-  ddev restart -y >/dev/null
   health_checks
 }
 
@@ -52,6 +52,5 @@ health_checks() {
   cd "${TESTDIR}"
   echo "# ddev add-on get ${RAISE_RELEASE_REPO} with project ${PROJNAME} in $(pwd)" >&3
   ddev add-on get "${RAISE_RELEASE_REPO}"
-  ddev restart -y >/dev/null
   health_checks
 }
